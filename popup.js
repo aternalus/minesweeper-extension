@@ -1,0 +1,349 @@
+"use strict";
+
+const LEVELS = {
+  easy:   { rows: 9,  cols: 9,  mines: 10, cell: 30 },
+  medium: { rows: 16, cols: 16, mines: 40, cell: 24 },
+  hard:   { rows: 16, cols: 30, mines: 99, cell: 20 },
+};
+
+// How long to wait for a second click before treating a click as a single (flag) click.
+const DOUBLE_CLICK_MS = 260;
+const STORAGE_KEY = "minesweeperState";
+const BEST_KEY = "minesweeperBest";
+
+const FLAG_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+  '<path d="M6 21V4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
+  '<path d="M7 4h11l-3 4.5 3 4.5H7z" fill="var(--flag)"/></svg>';
+
+const els = {
+  board: document.getElementById("board"),
+  minesLeft: document.getElementById("mines-left"),
+  timer: document.getElementById("timer"),
+  reset: document.getElementById("reset"),
+  status: document.getElementById("status"),
+  levels: document.querySelectorAll(".level"),
+};
+
+let state = null;   // the persisted game
+let best = {};      // best times per level (seconds)
+let tickHandle = null;
+let resumedAt = 0;  // performance.now() when the timer last (re)started in this popup session
+let pending = null; // { idx, timeout } for click / double-click disambiguation
+
+/* ---------- state ---------- */
+
+function newGame(level) {
+  const cfg = LEVELS[level];
+  const total = cfg.rows * cfg.cols;
+  return {
+    level,
+    rows: cfg.rows,
+    cols: cfg.cols,
+    mines: cfg.mines,
+    mine: new Array(total).fill(0),     // 1 = mine
+    adj: new Array(total).fill(0),      // neighbouring mine count
+    open: new Array(total).fill(0),     // 1 = revealed
+    flag: new Array(total).fill(0),     // 1 = flagged
+    seeded: false,                      // mines are placed on the first reveal
+    status: "ready",                    // ready | playing | won | lost
+    elapsed: 0,                         // ms
+    boom: -1,
+  };
+}
+
+function save() {
+  if (!state) return;
+  const snapshot = { ...state, elapsed: currentElapsed() };
+  chrome.storage.local.set({ [STORAGE_KEY]: snapshot, [BEST_KEY]: best });
+}
+
+function currentElapsed() {
+  if (state.status === "playing" && resumedAt) {
+    return state.elapsed + (performance.now() - resumedAt);
+  }
+  return state.elapsed;
+}
+
+/* ---------- geometry ---------- */
+
+function neighbors(idx) {
+  const { rows, cols } = state;
+  const r = Math.floor(idx / cols), c = idx % cols;
+  const out = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const nr = r + dr, nc = c + dc;
+      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) out.push(nr * cols + nc);
+    }
+  }
+  return out;
+}
+
+function seedMines(safeIdx) {
+  const total = state.rows * state.cols;
+  // Keep the first clicked cell and its neighbours clear so the opening is never a guess-death.
+  const safe = new Set([safeIdx, ...neighbors(safeIdx)]);
+  if (total - safe.size < state.mines) safe.clear(), safe.add(safeIdx);
+
+  const candidates = [];
+  for (let i = 0; i < total; i++) if (!safe.has(i)) candidates.push(i);
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+  for (let k = 0; k < state.mines; k++) state.mine[candidates[k]] = 1;
+  for (let i = 0; i < total; i++) {
+    state.adj[i] = neighbors(i).reduce((n, j) => n + state.mine[j], 0);
+  }
+  state.seeded = true;
+}
+
+/* ---------- actions ---------- */
+
+function isOver() {
+  return state.status === "won" || state.status === "lost";
+}
+
+function toggleFlag(idx) {
+  if (isOver() || state.open[idx]) return;
+  state.flag[idx] = state.flag[idx] ? 0 : 1;
+  render();
+  save();
+}
+
+function reveal(idx) {
+  if (isOver() || state.flag[idx]) return;
+
+  if (state.open[idx]) {
+    chord(idx);
+    return;
+  }
+
+  if (!state.seeded) {
+    seedMines(idx);
+    startClock();
+  }
+
+  if (state.mine[idx]) {
+    lose(idx);
+  } else {
+    flood(idx);
+    checkWin();
+  }
+  render();
+  save();
+}
+
+// Double-clicking an opened number whose flags are all placed clears the remaining neighbours.
+function chord(idx) {
+  const n = state.adj[idx];
+  if (!n) return;
+  const around = neighbors(idx);
+  const flags = around.reduce((s, j) => s + state.flag[j], 0);
+  if (flags !== n) return;
+
+  let hit = -1;
+  for (const j of around) {
+    if (state.open[j] || state.flag[j]) continue;
+    if (state.mine[j]) { if (hit < 0) hit = j; }
+    else flood(j);
+  }
+  if (hit >= 0) lose(hit);
+  else checkWin();
+  render();
+  save();
+}
+
+function flood(start) {
+  const stack = [start];
+  while (stack.length) {
+    const i = stack.pop();
+    if (state.open[i] || state.flag[i] || state.mine[i]) continue;
+    state.open[i] = 1;
+    if (state.adj[i] === 0) {
+      for (const j of neighbors(i)) if (!state.open[j]) stack.push(j);
+    }
+  }
+}
+
+function checkWin() {
+  const total = state.rows * state.cols;
+  const opened = state.open.reduce((a, b) => a + b, 0);
+  if (opened !== total - state.mines) return;
+  stopClock();
+  state.status = "won";
+  for (let i = 0; i < total; i++) if (state.mine[i]) state.flag[i] = 1;
+  const secs = Math.floor(state.elapsed / 1000);
+  if (best[state.level] == null || secs < best[state.level]) {
+    best[state.level] = secs;
+    state.newBest = true;
+  }
+}
+
+function lose(idx) {
+  stopClock();
+  state.status = "lost";
+  state.boom = idx;
+}
+
+/* ---------- clock ---------- */
+
+function startClock() {
+  state.status = "playing";
+  resumeClock();
+}
+
+function resumeClock() {
+  resumedAt = performance.now();
+  clearInterval(tickHandle);
+  let lastSaved = 0;
+  tickHandle = setInterval(() => {
+    renderTimer();
+    // Persist roughly every second so the time survives the popup closing.
+    const now = performance.now();
+    if (now - lastSaved > 1000) { lastSaved = now; save(); }
+  }, 200);
+}
+
+function stopClock() {
+  if (state.status === "playing") state.elapsed = currentElapsed();
+  resumedAt = 0;
+  clearInterval(tickHandle);
+  tickHandle = null;
+}
+
+/* ---------- rendering ---------- */
+
+function buildBoard() {
+  const { rows, cols } = state;
+  const cfg = LEVELS[state.level];
+  els.board.style.setProperty("--cell", cfg.cell + "px");
+  els.board.style.gridTemplateColumns = `repeat(${cols}, var(--cell))`;
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < rows * cols; i++) {
+    const d = document.createElement("div");
+    d.className = "cell";
+    d.dataset.idx = i;
+    frag.appendChild(d);
+  }
+  els.board.replaceChildren(frag);
+  els.levels.forEach(b => b.classList.toggle("active", b.dataset.level === state.level));
+}
+
+function render() {
+  const over = isOver();
+  const cells = els.board.children;
+  for (let i = 0; i < cells.length; i++) {
+    const d = cells[i];
+    let cls = "cell";
+    let html = "";
+    if (state.open[i]) {
+      cls += " open";
+      const n = state.adj[i];
+      if (n) { cls += ` has-num n${n}`; html = String(n); }
+    } else if (state.flag[i]) {
+      html = FLAG_SVG;
+      if (state.status === "lost" && !state.mine[i]) cls += " wrong";
+    } else if (state.status === "lost" && state.mine[i]) {
+      cls += " open mine";
+      if (i === state.boom) cls += " boom";
+    }
+    if (d.className !== cls) d.className = cls;
+    if (d.innerHTML !== html) d.innerHTML = html;
+  }
+  els.board.classList.toggle("over", over);
+
+  const flags = state.flag.reduce((a, b) => a + b, 0);
+  els.minesLeft.textContent = state.mines - flags;
+  renderTimer();
+
+  els.status.className = "status";
+  if (state.status === "won") {
+    const secs = Math.floor(state.elapsed / 1000);
+    els.status.classList.add("win");
+    els.status.textContent = state.newBest
+      ? `Cleared in ${secs}s — new best!`
+      : `Cleared in ${secs}s · best ${best[state.level]}s`;
+  } else if (state.status === "lost") {
+    els.status.classList.add("lose");
+    els.status.textContent = "Boom. Hit ↻ to try again.";
+  } else {
+    const b = best[state.level];
+    els.status.textContent = "Click to flag · Double-click to clear" + (b != null ? ` · Best ${b}s` : "");
+  }
+}
+
+function renderTimer() {
+  els.timer.textContent = Math.min(999, Math.floor(currentElapsed() / 1000));
+}
+
+/* ---------- input ---------- */
+
+els.board.addEventListener("click", e => {
+  const cell = e.target.closest(".cell");
+  if (!cell) return;
+  const idx = Number(cell.dataset.idx);
+
+  if (pending && pending.idx === idx) {
+    // Second click on the same cell → clear it.
+    clearTimeout(pending.timeout);
+    pending = null;
+    reveal(idx);
+    return;
+  }
+
+  // A click on a different cell settles any earlier pending single click first.
+  flushPending();
+  pending = {
+    idx,
+    timeout: setTimeout(() => { pending = null; toggleFlag(idx); }, DOUBLE_CLICK_MS),
+  };
+});
+
+function flushPending() {
+  if (!pending) return;
+  clearTimeout(pending.timeout);
+  const { idx } = pending;
+  pending = null;
+  toggleFlag(idx);
+}
+
+els.board.addEventListener("contextmenu", e => e.preventDefault());
+
+els.reset.addEventListener("click", () => startNew(state.level));
+
+els.levels.forEach(btn =>
+  btn.addEventListener("click", () => startNew(btn.dataset.level))
+);
+
+function startNew(level) {
+  if (pending) { clearTimeout(pending.timeout); pending = null; }
+  stopClock();
+  state = newGame(level);
+  buildBoard();
+  render();
+  save();
+}
+
+// Save on close as a final checkpoint (the interval save is the backstop).
+window.addEventListener("pagehide", () => { flushPending(); save(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") save();
+});
+
+/* ---------- boot ---------- */
+
+chrome.storage.local.get([STORAGE_KEY, BEST_KEY], data => {
+  best = data[BEST_KEY] || {};
+  const saved = data[STORAGE_KEY];
+  if (saved && LEVELS[saved.level] && Array.isArray(saved.open)) {
+    state = saved;
+  } else {
+    state = newGame("easy");
+  }
+  buildBoard();
+  render();
+  if (state.status === "playing") resumeClock();
+});

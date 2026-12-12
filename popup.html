@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Minesweeper</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <div class="levels" role="tablist" aria-label="Difficulty">
+      <button class="level" data-level="easy" role="tab">Easy</button>
+      <button class="level" data-level="medium" role="tab">Medium</button>
+      <button class="level" data-level="hard" role="tab">Hard</button>
+    </div>
+
+    <div class="bar">
+      <div class="stat" title="Mines left">
+        <span class="dot mine-dot"></span>
+        <span id="mines-left">0</span>
+      </div>
+      <button id="reset" class="reset" title="New game" aria-label="New game">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M20 11a8 8 0 1 0-2.3 5.7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <div class="stat" title="Time">
+        <span id="timer">0</span>
+        <span class="unit">s</span>
+      </div>
+    </div>
+
+    <div id="board" class="board"></div>
+
+    <p id="status" class="status"></p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
