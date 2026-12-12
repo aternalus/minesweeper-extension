@@ -21,7 +21,6 @@ A clean, minimal Minesweeper that lives in your Chrome toolbar.
 2. **Open the extensions page:** go to `chrome://extensions` in Chrome.
 3. **Turn on Developer mode** using the switch in the top-right corner.
 4. **Load the extension:** click **Load unpacked** and select the `minesweeper-extension` folder (the one that contains `manifest.json`).
-5. **Pin it:** click the puzzle-piece icon in the toolbar and pin **Minesweeper**.
 
 Click the icon to play. Click anywhere outside the window to close it; your game is saved and resumes when you reopen it.
 
