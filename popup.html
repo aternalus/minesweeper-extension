@@ -7,6 +7,12 @@
 </head>
 <body>
   <main class="app">
+    <div id="update" class="update" hidden>
+      <span id="update-text"></span>
+      <a id="update-how" href="https://github.com/aternalus/minesweeper-extension#updating" target="_blank" rel="noopener">How to update</a>
+      <button id="update-reload" type="button">Reload</button>
+    </div>
+
     <div class="levels" role="tablist" aria-label="Difficulty">
       <button class="level" data-level="easy" role="tab">Easy</button>
       <button class="level" data-level="medium" role="tab">Medium</button>
@@ -30,10 +36,15 @@
       </div>
     </div>
 
-    <div id="board" class="board"></div>
+    <div id="board-wrap" class="board-wrap">
+      <div id="board" class="board"></div>
+      <svg id="cracks" class="cracks" aria-hidden="true"></svg>
+    </div>
 
     <p id="status" class="status"></p>
   </main>
+  <canvas id="fx" class="fx" aria-hidden="true"></canvas>
+  <script src="fx.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

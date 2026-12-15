@@ -23,6 +23,11 @@ const els = {
   reset: document.getElementById("reset"),
   status: document.getElementById("status"),
   levels: document.querySelectorAll(".level"),
+  wrap: document.getElementById("board-wrap"),
+  cracks: document.getElementById("cracks"),
+  update: document.getElementById("update"),
+  updateText: document.getElementById("update-text"),
+  updateReload: document.getElementById("update-reload"),
 };
 
 let state = null;   // the persisted game
@@ -120,6 +125,7 @@ function reveal(idx) {
     chord(idx);
     return;
   }
+  const prev = state.status;
 
   if (!state.seeded) {
     seedMines(idx);
@@ -134,6 +140,7 @@ function reveal(idx) {
   }
   render();
   save();
+  celebrateOrExplode(prev);
 }
 
 // Double-clicking an opened number whose flags are all placed clears the remaining neighbours.
@@ -143,6 +150,7 @@ function chord(idx) {
   const around = neighbors(idx);
   const flags = around.reduce((s, j) => s + state.flag[j], 0);
   if (flags !== n) return;
+  const prev = state.status;
 
   let hit = -1;
   for (const j of around) {
@@ -154,6 +162,63 @@ function chord(idx) {
   else checkWin();
   render();
   save();
+  celebrateOrExplode(prev);
+}
+
+/* ---------- end-of-game effects ---------- */
+
+function celebrateOrExplode(prev) {
+  if (prev === state.status) return;
+  if (state.status === "lost") playLoss();
+  else if (state.status === "won") playWin();
+}
+
+function cellCenter(idx) {
+  const cell = els.board.children[idx];
+  return {
+    // Relative to the board wrapper (for the crack overlay)…
+    x: cell.offsetLeft + cell.offsetWidth / 2,
+    y: cell.offsetTop + cell.offsetHeight / 2,
+    // …and to the viewport (for the particle canvas).
+    px: cell.getBoundingClientRect().left + cell.offsetWidth / 2,
+    py: cell.getBoundingClientRect().top + cell.offsetHeight / 2,
+  };
+}
+
+function drawCracks(animate) {
+  if (state.boom < 0) return;
+  const c = cellCenter(state.boom);
+  FX.cracks(els.cracks, els.wrap.offsetWidth, els.wrap.offsetHeight, c.x, c.y, state.boom, animate);
+}
+
+function playLoss() {
+  const c = cellCenter(state.boom);
+  FX.explode(c.px, c.py);
+  els.wrap.classList.remove("shake");
+  void els.wrap.offsetWidth; // restart the animation
+  els.wrap.classList.add("shake");
+  drawCracks(true);
+
+  // The other mines pop in, rippling outward from the one that went off.
+  const br = Math.floor(state.boom / state.cols), bc = state.boom % state.cols;
+  for (let i = 0; i < state.mine.length; i++) {
+    if (!state.mine[i] || i === state.boom || state.flag[i]) continue;
+    const d = Math.hypot(Math.floor(i / state.cols) - br, (i % state.cols) - bc);
+    const cell = els.board.children[i];
+    cell.style.animationDelay = (250 + d * 45) + "ms";
+    cell.classList.add("pop");
+  }
+}
+
+function playWin() {
+  FX.confetti();
+  els.board.classList.add("won");
+  for (let i = 0; i < els.board.children.length; i++) {
+    const r = Math.floor(i / state.cols), c = i % state.cols;
+    const cell = els.board.children[i];
+    cell.style.animationDelay = (r + c) * 22 + "ms";
+    cell.classList.add("wave");
+  }
 }
 
 function flood(start) {
@@ -229,6 +294,9 @@ function buildBoard() {
     frag.appendChild(d);
   }
   els.board.replaceChildren(frag);
+  els.board.classList.remove("won");
+  els.wrap.classList.remove("shake");
+  els.cracks.replaceChildren();
   els.levels.forEach(b => b.classList.toggle("active", b.dataset.level === state.level));
 }
 
@@ -320,6 +388,7 @@ els.levels.forEach(btn =>
 
 function startNew(level) {
   if (pending) { clearTimeout(pending.timeout); pending = null; }
+  FX.clear();
   stopClock();
   state = newGame(level);
   buildBoard();
@@ -346,4 +415,49 @@ chrome.storage.local.get([STORAGE_KEY, BEST_KEY], data => {
   buildBoard();
   render();
   if (state.status === "playing") resumeClock();
+  // Reopening a lost game shows the cracked board as it was left (no replay).
+  if (state.status === "lost") drawCracks(false);
+  checkForUpdate();
 });
+
+/* ---------- update check ---------- */
+
+const UPDATE_URL = "https://raw.githubusercontent.com/aternalus/minesweeper-extension/main/manifest.json";
+const UPDATE_KEY = "minesweeperUpdate";
+const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+
+function newerVersion(a, b) {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
+function showUpdate(latest) {
+  const current = chrome.runtime.getManifest().version;
+  if (!latest || !newerVersion(latest, current)) { els.update.hidden = true; return; }
+  els.updateText.textContent = `Update ${latest} available`;
+  els.update.hidden = false;
+}
+
+els.updateReload.addEventListener("click", () => {
+  save();
+  chrome.runtime.reload(); // re-reads the extension's files from disk
+});
+
+function checkForUpdate() {
+  chrome.storage.local.get(UPDATE_KEY, data => {
+    const info = data[UPDATE_KEY] || {};
+    showUpdate(info.latest);
+    if (Date.now() - (info.checkedAt || 0) < CHECK_EVERY_MS) return;
+    fetch(UPDATE_URL, { cache: "no-store" })
+      .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then(m => {
+        chrome.storage.local.set({ [UPDATE_KEY]: { latest: m.version, checkedAt: Date.now() } });
+        showUpdate(m.version);
+      })
+      .catch(() => {}); // offline or GitHub unreachable: try again next time
+  });
+}

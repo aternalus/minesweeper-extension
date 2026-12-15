@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Minesweeper",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A clean, minimal Minesweeper in your toolbar. Click to flag, double-click to clear.",
   "action": {
     "default_popup": "popup.html",

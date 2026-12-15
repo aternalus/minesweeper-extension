@@ -14,6 +14,8 @@
   --win: #2f9e6b;
   --n1: #3b6fe0; --n2: #2f9e6b; --n3: #e5484d; --n4: #6e56cf;
   --n5: #c2410c; --n6: #0e9aa7; --n7: #1f2430; --n8: #8a91a0;
+  --crack: #1f2430;
+  --crack-hi: rgba(255,255,255,.85);
   --cell: 28px;
   --gap: 2px;
 }
@@ -30,6 +32,8 @@
     --open: #22252d;
     --accent: #7b8ff5;
     --mine: #e8eaf0;
+    --crack: #000000;
+    --crack-hi: rgba(255,255,255,.12);
     --boom: #5a2326;
     --n1: #7aa2ff; --n2: #5cc99a; --n3: #ff7b7f; --n4: #a996ff;
     --n5: #ff9f66; --n6: #4fd1dc; --n7: #e8eaf0; --n8: #7d8494;
@@ -124,7 +128,6 @@ html, body {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  align-self: center;
 }
 
 .cell {
@@ -183,3 +186,94 @@ html, body {
 }
 .status.win { color: var(--win); font-weight: 600; }
 .status.lose { color: var(--flag); font-weight: 600; }
+
+/* ---------- effects ---------- */
+
+.board-wrap {
+  position: relative;
+  align-self: center;
+}
+.board-wrap.shake { animation: shake .5s cubic-bezier(.36,.07,.19,.97); }
+@keyframes shake {
+  10%, 90% { transform: translate(-1px, 1px); }
+  20%, 80% { transform: translate(3px, -2px); }
+  30%, 50%, 70% { transform: translate(-5px, 2px) rotate(-.4deg); }
+  40%, 60% { transform: translate(5px, -1px) rotate(.4deg); }
+}
+
+.cracks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.crack-line, .crack-hi {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.crack-line { stroke: var(--crack); opacity: .8; }
+.crack-hi { stroke: var(--crack-hi); transform: translate(1px, 1px); }
+.cracks .grow {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: crack-grow .45s ease-out forwards;
+}
+@keyframes crack-grow { to { stroke-dashoffset: 0; } }
+.cracks .grow-scorch { animation: scorch-in .35s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes scorch-in { from { transform: scale(.2); opacity: 0; } }
+
+.cell.pop { animation: mine-pop .35s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes mine-pop { from { transform: scale(.3); opacity: 0; } }
+
+.cell.wave { animation: wave .55s ease-out both; }
+@keyframes wave {
+  40% { transform: translateY(-4px) scale(1.08); filter: brightness(1.08); }
+}
+.board.won { animation: win-glow 1.4s ease-out; }
+@keyframes win-glow {
+  30% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--win) 35%, transparent); }
+}
+
+.fx {
+  position: fixed;
+  left: 0; top: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* ---------- update banner ---------- */
+
+.update {
+  /* Never let the banner widen the popup: it takes the board's width. */
+  width: 0;
+  min-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  font-size: 12px;
+}
+.update[hidden] { display: none; }
+.update span { flex: 1; }
+.update a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.update button {
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 9px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-wrap.shake, .cell.pop, .cell.wave, .board.won { animation: none; }
+  .cracks .grow, .cracks .grow-scorch { animation-duration: 1ms; }
+}

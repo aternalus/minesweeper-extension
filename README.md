@@ -8,6 +8,8 @@ A clean, minimal Minesweeper that lives in your Chrome toolbar.
 - **Chording:** double-click a number whose flags are all placed to clear the tiles around it
 - **Safe start:** your first clear never hits a mine
 - **Saved progress:** the board, flags and timer are restored every time you reopen it
+- **Effects:** hit a mine and it explodes, the board shakes and cracks, and the other mines ripple into view; clear the board for confetti
+- **Update notice:** the popup tells you when a new version is on GitHub
 - **Best times** per difficulty, plus light and dark mode (follows your system setting)
 
 ## Setup
@@ -27,7 +29,19 @@ Click the icon to play. Click anywhere outside the window to close it; your game
 Works in other Chromium browsers too (Edge, Brave, Opera) through their extensions page.
 
 ## Updating
-If you cloned it, run `git pull`, then click the reload icon on the Minesweeper card in `chrome://extensions`. If you downloaded the ZIP, replace the folder with a new download and reload the extension the same way.
+
+When a new version is out, the popup shows an **Update available** bar. To update:
+
+1. **Run the update script** in the extension folder:
+   - **Windows:** double-click `update.bat`.
+   - **macOS / Linux:** open a terminal in the folder and run:
+     ```bash
+     bash update.sh
+     ```
+   The script downloads the latest version from GitHub into the same folder (or runs `git pull` if you cloned it). Your game and best times are kept.
+2. **Reload the extension:** click **Reload** in the popup's update bar, or click the reload icon on the Minesweeper card in `chrome://extensions`.
+
+Chrome doesn't update extensions loaded with "Load unpacked" on its own, which is why the script is needed.
 
 ## Notes
 - The timer pauses while the window is closed.
@@ -39,4 +53,6 @@ If you cloned it, run `git pull`, then click the reload icon on the Minesweeper 
 |------|---------|
 | `manifest.json` | Extension configuration (Manifest V3) |
 | `popup.html` / `popup.css` / `popup.js` | The game window, styling and logic |
+| `fx.js` | Explosion, crack and confetti effects |
+| `update.bat` / `update.ps1` / `update.sh` | One-step updaters (Windows / macOS & Linux) |
 | `icons/` | Toolbar and store icons |
